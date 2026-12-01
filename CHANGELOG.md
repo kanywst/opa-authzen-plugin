@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- When decision_context is configured, the decision and its context are now evaluated within a single query rather than two separate queries. Previously, rules shared by both evaluations, including calls to built-in functions such as http.send, were evaluated twice per decision, potentially resulting in inconsistencies between the decision and its returned context.
+
 ## [v0.12.1] - 2026-11-18
 
 A security rebuild of the binaries and the image, on OPA v1.22.4. No configuration change is needed to upgrade.

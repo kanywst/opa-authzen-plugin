@@ -68,9 +68,9 @@ func (l *decisionLog) forBatch() *decisionLog {
 	return l
 }
 
-// decisionEval holds the metrics and ND builtin cache of one decision, shared
-// by its decision and decision context evaluations. A nil *decisionEval logs
-// nothing.
+// decisionEval holds the metrics and ND builtin cache of one decision, whose
+// decision and decision context are evaluated in a single query. A nil
+// *decisionEval logs nothing.
 type decisionEval struct {
 	dl  *decisionLog
 	m   metrics.Metrics
