@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kanywst/opa-authzen-plugin/internal"
+	"github.com/dyokto/opa-authzen-plugin/internal"
 )
 
 func TestPluginName(t *testing.T) {

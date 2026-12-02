@@ -3,7 +3,7 @@ package main
 import (
 	"testing"
 
-	"github.com/kanywst/opa-authzen-plugin/plugin"
+	"github.com/dyokto/opa-authzen-plugin/plugin"
 	"github.com/open-policy-agent/opa/v1/plugins"
 )
 
