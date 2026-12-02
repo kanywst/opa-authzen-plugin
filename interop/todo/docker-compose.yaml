@@ -1,6 +1,6 @@
 services:
   pdp:
-    image: ${PDP_IMAGE:-ghcr.io/kanywst/opa-authzen-plugin}:${PDP_VERSION:-0.10}
+    image: ${PDP_IMAGE:-ghcr.io/dyokto/opa-authzen-plugin}:${PDP_VERSION:-0.12}
     ports:
       - "8181:8181"
     volumes:
