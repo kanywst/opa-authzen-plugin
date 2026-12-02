@@ -1,5 +1,5 @@
 GO := go
-PKG := github.com/kanywst/opa-authzen-plugin
+PKG := github.com/dyokto/opa-authzen-plugin
 
 BIN := opa-authzen-plugin
 
