@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** the Go module path is now `github.com/dyokto/opa-authzen-plugin`. Update imports and `go.mod` requirements when upgrading. v0.12.1 and earlier stay available under `github.com/kanywst/opa-authzen-plugin` in the Go module proxy.
 - Images are published as `ghcr.io/dyokto/opa-authzen-plugin`. The existing `ghcr.io/kanywst/opa-authzen-plugin` tags (up to `0.12.1`, `0.12` and `latest`) stay available but receive no new pushes.
 - Release binaries and images are signed by the workflows in `dyokto/opa-authzen-plugin`, so `cosign` verification of new releases uses the identity regexp `^https://github\.com/dyokto/opa-authzen-plugin/...`. Releases up to v0.12.1 keep the `kanywst` identity; [RELEASE.md](RELEASE.md#verifying-a-release) shows both.
-- The `interop/todo` suite pins `PDP_VERSION` to 0.12 by default.
+- The `interop/todo` suite pins `PDP_VERSION` to 0.12 by default. Its standalone default image and the Kubernetes example keep pulling `ghcr.io/kanywst/opa-authzen-plugin` until the first release from dyokto.
 - Every GitHub Action in the workflows is pinned to a full commit SHA.
 
 ## [v0.12.1] - 2026-11-18

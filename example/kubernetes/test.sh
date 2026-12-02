@@ -31,7 +31,7 @@ fi
 kind load docker-image "$image" --name "$cluster"
 
 kubectl kustomize "$here" |
-  sed "s|image: ghcr.io/dyokto/opa-authzen-plugin:.*|image: $image|" |
+  sed "s|image: ghcr.io/[^/]*/opa-authzen-plugin:.*|image: $image|" |
   kubectl --context "$ctx" apply -f -
 if [ "$created" = 0 ]; then
   kubectl --context "$ctx" -n authzen rollout restart deploy/opa-authzen

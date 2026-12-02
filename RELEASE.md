@@ -37,6 +37,7 @@ This project currently uses [Semantic Versioning](https://semver.org/spec/v2.0.0
    - Follow [Keep a Changelog](https://keepachangelog.com/) format
    - Include OPA version compatibility note
    - Set `newTag` in `example/kubernetes/kustomization.yaml` to the new version (without the `v`)
+   - First release from dyokto only: drop `newName` from `example/kubernetes/kustomization.yaml`, and point `PDP_IMAGE` in `interop/todo/Makefile` and the default in `interop/todo/docker-compose.yaml` at `ghcr.io/dyokto/opa-authzen-plugin`. Until then they pull the last image published under kanywst
    - The heading must read `## [vX.Y.Z] - YYYY-MM-DD`: the tag workflow builds the release body from that section, and fails if it cannot find it. Preview the body with `make release-notes TAG=vX.Y.Z`
 
 5. **Dry-run the release locally (optional)**
