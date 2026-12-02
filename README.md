@@ -1,3 +1,5 @@
+<img src="https://raw.githubusercontent.com/dyokto/.github/main/assets/projects/opa-authzen-plugin.png" width="96" alt="opa-authzen-plugin">
+
 # opa-authzen-plugin
 
 [![CI](https://github.com/dyokto/opa-authzen-plugin/actions/workflows/ci.yaml/badge.svg?branch=main)](https://github.com/dyokto/opa-authzen-plugin/actions/workflows/ci.yaml) [![Release](https://img.shields.io/github/v/release/dyokto/opa-authzen-plugin?logo=github)](https://github.com/dyokto/opa-authzen-plugin/releases/latest) [![Go Reference](https://pkg.go.dev/badge/github.com/dyokto/opa-authzen-plugin.svg)](https://pkg.go.dev/github.com/dyokto/opa-authzen-plugin) [![Go Report Card](https://goreportcard.com/badge/github.com/dyokto/opa-authzen-plugin)](https://goreportcard.com/report/github.com/dyokto/opa-authzen-plugin) [![License](https://img.shields.io/github/license/dyokto/opa-authzen-plugin)](LICENSE)
