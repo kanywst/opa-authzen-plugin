@@ -3,6 +3,7 @@ package plugin
 import (
 	"encoding/base64"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -128,6 +129,44 @@ func TestValidateSupportedObligations(t *testing.T) {
 		for i := range want {
 			if cfg.SupportedObligations[i] != want[i] {
 				t.Errorf("supported_obligations[%d] = %q, want %q", i, cfg.SupportedObligations[i], want[i])
+			}
+		}
+	})
+
+	t.Run("the Obligations Core capability is advertised", func(t *testing.T) {
+		// Obligations Core, "Discovery: PDP Metadata": a PDP that implements
+		// the extension MUST list its capability URN.
+		for name, tc := range map[string]struct {
+			config string
+			want   []string
+		}{
+			"added": {
+				`{"supported_obligations": ["step-up"], "capabilities": ["urn:example:cap"]}`,
+				[]string{"urn:example:cap", "urn:openid:authzen:capability:obligations"},
+			},
+			"not duplicated": {
+				`{"supported_obligations": ["step-up"], "capabilities": ["URN:openid:authzen:capability:obligations"]}`,
+				[]string{"urn:openid:authzen:capability:obligations"},
+			},
+			"not duplicated when spelled in another case": {
+				`{"supported_obligations": ["step-up"], "capabilities": ["urn:OpenID:authzen:capability:obligations"]}`,
+				[]string{"urn:OpenID:authzen:capability:obligations"},
+			},
+			"added when only the NSS differs in case": {
+				`{"supported_obligations": ["step-up"], "capabilities": ["urn:openid:AUTHZEN:capability:obligations"]}`,
+				[]string{"urn:openid:AUTHZEN:capability:obligations", "urn:openid:authzen:capability:obligations"},
+			},
+			"not added without obligations": {
+				`{"capabilities": ["urn:example:cap"]}`,
+				[]string{"urn:example:cap"},
+			},
+		} {
+			result, err := factory.Validate(nil, []byte(tc.config))
+			if err != nil {
+				t.Fatalf("%s: Validate: %v", name, err)
+			}
+			if got := result.(*internal.Config).Capabilities; !slices.Equal(got, tc.want) {
+				t.Errorf("%s: capabilities = %v, want %v", name, got, tc.want)
 			}
 		}
 	})
@@ -302,7 +341,7 @@ func TestValidateSignedMetadata(t *testing.T) {
 	t.Run("claims that agree with the config are accepted", func(t *testing.T) {
 		jwt := testJWT(t, hs256, map[string]any{
 			"iss":                     "https://pdp.example.com",
-			"capabilities":            []string{"Urn:b", "urn:a"},
+			"capabilities":            []string{"Urn:b", "urn:a", "urn:openid:authzen:capability:obligations"},
 			"supported_obligations":   []string{"step-up"},
 			"access_request_endpoint": "https://requests.example.com/requests",
 			"jwks_uri":                "https://pdp.example.com/jwks",
@@ -377,6 +416,11 @@ func TestValidateSignedMetadata(t *testing.T) {
 				`"supported_obligations": ["step-up"]`,
 				map[string]any{"supported_obligations": []string{"notification"}},
 				"claim supported_obligations",
+			},
+			"obligations capability missing from the claim": {
+				`"capabilities": ["urn:a"], "supported_obligations": ["step-up"]`,
+				map[string]any{"capabilities": []string{"urn:a"}, "supported_obligations": []string{"step-up"}},
+				"claim capabilities",
 			},
 			"access_request_endpoint differs": {
 				`"access_request_endpoint": "https://a.example.com/requests"`,

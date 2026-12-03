@@ -76,13 +76,13 @@ cd interop/todo
 
 The Search APIs are enabled via the `search` block in `config.yaml`, which points the plugin at the `subject_search`, `resource_search`, and `action_search` rules in `policy/authzen.rego`. Pagination is supported via the opaque `page.next_token`.
 
-The metadata document also advertises a `capabilities` array (spec Section 9.1.2) and a `supported_obligations` array (Obligations Profile 1.0), both sourced from `config.yaml`.
+The metadata document also advertises a `capabilities` array (spec Section 9.1.2) and a `supported_obligations` array (Obligations Core), both sourced from `config.yaml`. `capabilities` includes `urn:openid:authzen:capability:obligations`, which the Obligations Core requires of a PDP that implements it.
 
 ## Decision context and obligations
 
 `config.yaml` sets `decision_context: decision_context`, so every Decision carries the optional `context` member (spec Section 5.5.1) built by the rule of the same name in `policy/authzen.rego`. It always includes a short machine-readable `reason` — `permitted`, `not_permitted`, or `unknown_subject` — so a PEP can branch without parsing prose.
 
-The scenario also implements the [AuthZEN Obligations Profile 1.0](https://openid.github.io/authzen/authzen-obligations-profile-1_0.html). When a privileged subject (admin or `evil_genius`) updates or deletes a todo somebody else owns, the permit carries a `notification` obligation naming the owner to be told:
+The scenario also implements the [AuthZEN Obligations Core](https://openid.github.io/authzen/authzen-obligations-core-1_0.html). When a privileged subject (admin or `evil_genius`) updates or deletes a todo somebody else owns, and the PEP adopted the extension (`"supported_mandatory_extensions": ["obligations"]` in the request context) and listed `notification` in `supported_obligations`, the permit carries a `notification` obligation naming the owner to be told:
 
 ```json
 {
@@ -103,7 +103,7 @@ The scenario also implements the [AuthZEN Obligations Profile 1.0](https://openi
 }
 ```
 
-The profile requires a PDP to ignore any Obligation Type in the PEP's `context.supported_obligations` that it did not itself advertise. `supported_obligations` in `config.yaml` lists only `notification`, so the plugin filters the declared array down to that set before the policy runs, and the policy issues the obligation only when `notification` survives. `negotiated_obligations` echoes what survived, which is how the e2e suite observes the filter from outside the PDP.
+The extension requires a PDP to ignore any Obligation Type in the PEP's `context.supported_obligations` that it did not itself advertise. `supported_obligations` in `config.yaml` lists only `notification`, so the plugin filters the declared array down to that set before the policy runs, and the policy issues the obligation only when `notification` survives. `negotiated_obligations` echoes what survived, which is how the e2e suite observes the filter from outside the PDP.
 
 ## Test coverage
 
@@ -126,7 +126,7 @@ Rego unit tests (`make rego-test`) cover the same policy rules without a running
 
 - [OpenID AuthZEN Working Group](https://openid.net/wg/authzen/)
 - [Authorization API 1.0 spec](https://openid.github.io/authzen/)
-- [AuthZEN Obligations Profile 1.0](https://openid.github.io/authzen/authzen-obligations-profile-1_0.html)
+- [AuthZEN Obligations Core](https://openid.github.io/authzen/authzen-obligations-core-1_0.html)
 - [AuthZEN Interop Results](https://authzen-interop.net)
 - [openid/authzen](https://github.com/openid/authzen)
 - [opa-authzen-plugin](https://github.com/dyokto/opa-authzen-plugin)

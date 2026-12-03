@@ -16,11 +16,14 @@ plugins:
     # URNs of its own, so these are operator-supplied and must start with "urn:".
     # capabilities:
     #   - "urn:openid:authzen:capability:access-request"
-    # Optional: opt into the AuthZEN Profile for Obligations (Draft 1). The listed
+    # Optional: opt into the AuthZEN Obligations Core (Draft 1). The listed
     # Obligation Types are advertised as `supported_obligations` in the PDP
-    # metadata, and a PEP's own `context.supported_obligations` is filtered down
-    # to this set before the policy sees it. Pair with `decision_context` to
-    # actually emit obligations in the Decision context.
+    # metadata, along with the urn:openid:authzen:capability:obligations
+    # capability. A PEP's own `context.supported_obligations` is filtered down
+    # to this set before the policy sees it, and obligations only reach a PEP
+    # that lists "obligations" in `context.supported_mandatory_extensions`.
+    # Pair with `decision_context` to actually emit obligations in the Decision
+    # context.
     # supported_obligations:
     #   - "step-up"
     #   - "notification"

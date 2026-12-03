@@ -160,11 +160,14 @@ reason := "permitted" if allow
 
 reason_context := {"reason": reason}
 
-# --- AuthZEN Obligations Profile 1.0 ----------------------------------------
+# --- AuthZEN Obligations Core -----------------------------------------------
 # A privileged subject mutating somebody else's todo owes the owner a
-# notification. The membership test is the profile's negotiation rule: only
-# issue what the PEP declared it can execute. The plugin has already filtered
-# that array down to config.yaml's `supported_obligations`.
+# notification, but only to a PEP that adopted the extension (listed
+# `obligations` in `supported_mandatory_extensions`) and declared it can
+# execute `notification`. The plugin has already filtered that array down to
+# config.yaml's `supported_obligations`. For any other PEP the policy keeps
+# the plain permit; the plugin would turn an obligation it may not deliver
+# into a deny.
 
 default obligation_context := {}
 
@@ -180,6 +183,7 @@ obligation_context := {"obligations": [{
 	allow
 	input.action.name in {"can_update_todo", "can_delete_todo"}
 	input.resource.properties.ownerID != user.email
+	"obligations" in input.context.supported_mandatory_extensions
 	"notification" in input.context.supported_obligations
 }
 
