@@ -783,7 +783,10 @@ func buildSearchInput(kind searchKind, subject, action, resource, ctx json.RawMe
 // Obligations Core identifiers: the extension identifier a PEP lists in
 // `context.supported_mandatory_extensions` to adopt the extension ("Support
 // Opt-In"), and the capability URN a PDP that implements it MUST advertise
-// ("Discovery: PDP Metadata").
+// ("Discovery: PDP Metadata"). Taken from "AuthZEN Obligations Core - Draft
+// 1" as of openid/authzen 0139b69:
+// https://github.com/openid/authzen/blob/0139b694bd67400a2828f97948bd9ec875f13061/profiles/authzen-obligations-core-1_0.md
+// The tests send these strings as literals, so a change here fails them.
 const (
 	obligationsExtension  = "obligations"
 	obligationsCapability = "urn:openid:authzen:capability:obligations"
