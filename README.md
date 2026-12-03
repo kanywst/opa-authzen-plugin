@@ -76,7 +76,7 @@ Use [GitHub Issues](https://github.com/dyokto/opa-authzen-plugin/issues) to requ
 
 ## Quick Start
 
-The [quick start](docs/quickstart.md) installs the plugin, starts it with the policy in [example/](example/), and sends one denied and one allowed evaluation request.
+The [quick start](docs/quickstart.md) installs the plugin, starts it with the policy in [example/](example/), and sends one denied and one allowed evaluation request. Docs site: <https://dyokto.github.io/opa-authzen-plugin/>.
 
 ```bash
 make build
