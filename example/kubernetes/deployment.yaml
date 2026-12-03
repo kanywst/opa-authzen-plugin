@@ -23,7 +23,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: opa-authzen
-          image: ghcr.io/kanywst/opa-authzen-plugin
+          image: ghcr.io/dyokto/opa-authzen-plugin
           args:
             - run
             - --server

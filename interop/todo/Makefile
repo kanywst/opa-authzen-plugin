@@ -1,3 +1,5 @@
+# v0.12.1 and earlier were only published under kanywst. Switch to
+# ghcr.io/dyokto/opa-authzen-plugin at the first release from dyokto.
 PDP_IMAGE := ghcr.io/kanywst/opa-authzen-plugin
 # Pin to a concrete release rather than `latest`, which lags. The suite needs
 # 0.10 or newer: batch evaluations and Search arrived in 0.3, capability URNs
@@ -6,7 +8,7 @@ PDP_IMAGE := ghcr.io/kanywst/opa-authzen-plugin
 # singular response to a batch without evaluations and case-insensitive
 # Content-Type matching in 0.8, and signed metadata in 0.10 — all of which the
 # tests assert.
-PDP_VERSION := 0.10
+PDP_VERSION := 0.12
 
 .PHONY: test rego-test integration-test up down clean
 

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The repository moved from `github.com/kanywst/opa-authzen-plugin` to `github.com/dyokto/opa-authzen-plugin`. GitHub redirects the old URLs.
+- **Breaking:** the Go module path is now `github.com/dyokto/opa-authzen-plugin`. Update imports and `go.mod` requirements when upgrading. v0.12.1 and earlier stay available under `github.com/kanywst/opa-authzen-plugin` in the Go module proxy.
+- Images are published as `ghcr.io/dyokto/opa-authzen-plugin`. The existing `ghcr.io/kanywst/opa-authzen-plugin` tags (up to `0.12.1`, `0.12` and `latest`) stay available but receive no new pushes.
+- Release binaries and images are signed by the workflows in `dyokto/opa-authzen-plugin`, so `cosign` verification of new releases uses the identity regexp `^https://github\.com/dyokto/opa-authzen-plugin/...`. Releases up to v0.12.1 keep the `kanywst` identity; [RELEASE.md](RELEASE.md#verifying-a-release) shows both.
+- The `interop/todo` suite pins `PDP_VERSION` to 0.12 by default. Its standalone default image and the Kubernetes example keep pulling `ghcr.io/kanywst/opa-authzen-plugin` until the first release from dyokto.
+- Every GitHub Action in the workflows is pinned to a full commit SHA.
+
 ### Fixed
 
 - When decision_context is configured, the decision and its context are now evaluated within a single query rather than two separate queries. Previously, rules shared by both evaluations, including calls to built-in functions such as http.send, were evaluated twice per decision, potentially resulting in inconsistencies between the decision and its returned context.
@@ -449,28 +458,28 @@ Packaging only. Plugin behavior is identical to v0.5.0 — `internal/` has no no
 
 ---
 
-[Unreleased]: https://github.com/kanywst/opa-authzen-plugin/compare/v0.12.1...HEAD
-[v0.12.1]: https://github.com/kanywst/opa-authzen-plugin/compare/v0.12.0...v0.12.1
-[v0.12.0]: https://github.com/kanywst/opa-authzen-plugin/compare/v0.11.0...v0.12.0
-[v0.11.0]: https://github.com/kanywst/opa-authzen-plugin/compare/v0.10.0...v0.11.0
-[v0.10.0]: https://github.com/kanywst/opa-authzen-plugin/compare/v0.9.3...v0.10.0
-[v0.9.3]: https://github.com/kanywst/opa-authzen-plugin/compare/v0.9.2...v0.9.3
-[v0.9.2]: https://github.com/kanywst/opa-authzen-plugin/compare/v0.9.1...v0.9.2
-[v0.9.1]: https://github.com/kanywst/opa-authzen-plugin/compare/v0.9.0...v0.9.1
-[v0.9.0]: https://github.com/kanywst/opa-authzen-plugin/compare/v0.8.0...v0.9.0
-[v0.8.0]: https://github.com/kanywst/opa-authzen-plugin/compare/v0.7.0...v0.8.0
-[v0.7.0]: https://github.com/kanywst/opa-authzen-plugin/compare/v0.6.1...v0.7.0
-[v0.6.1]: https://github.com/kanywst/opa-authzen-plugin/compare/v0.6.0...v0.6.1
-[v0.6.0]: https://github.com/kanywst/opa-authzen-plugin/compare/v0.5.1...v0.6.0
-[v0.5.1]: https://github.com/kanywst/opa-authzen-plugin/compare/v0.5.0...v0.5.1
-[v0.5.0]: https://github.com/kanywst/opa-authzen-plugin/compare/v0.4.0...v0.5.0
-[v0.4.0]: https://github.com/kanywst/opa-authzen-plugin/compare/v0.3.0...v0.4.0
-[v0.3.0]: https://github.com/kanywst/opa-authzen-plugin/compare/v0.2.5...v0.3.0
-[v0.2.5]: https://github.com/kanywst/opa-authzen-plugin/compare/v0.2.4...v0.2.5
-[v0.2.4]: https://github.com/kanywst/opa-authzen-plugin/compare/v0.2.3...v0.2.4
-[v0.2.3]: https://github.com/kanywst/opa-authzen-plugin/compare/v0.2.2...v0.2.3
-[v0.2.2]: https://github.com/kanywst/opa-authzen-plugin/compare/v0.2.1...v0.2.2
-[v0.2.1]: https://github.com/kanywst/opa-authzen-plugin/compare/v0.2.0...v0.2.1
-[v0.2.0]: https://github.com/kanywst/opa-authzen-plugin/compare/v0.1.0...v0.2.0
-[v0.1.0]: https://github.com/kanywst/opa-authzen-plugin/compare/v0.0.1...v0.1.0
-[v0.0.1]: https://github.com/kanywst/opa-authzen-plugin/releases/tag/v0.0.1
+[Unreleased]: https://github.com/dyokto/opa-authzen-plugin/compare/v0.12.1...HEAD
+[v0.12.1]: https://github.com/dyokto/opa-authzen-plugin/compare/v0.12.0...v0.12.1
+[v0.12.0]: https://github.com/dyokto/opa-authzen-plugin/compare/v0.11.0...v0.12.0
+[v0.11.0]: https://github.com/dyokto/opa-authzen-plugin/compare/v0.10.0...v0.11.0
+[v0.10.0]: https://github.com/dyokto/opa-authzen-plugin/compare/v0.9.3...v0.10.0
+[v0.9.3]: https://github.com/dyokto/opa-authzen-plugin/compare/v0.9.2...v0.9.3
+[v0.9.2]: https://github.com/dyokto/opa-authzen-plugin/compare/v0.9.1...v0.9.2
+[v0.9.1]: https://github.com/dyokto/opa-authzen-plugin/compare/v0.9.0...v0.9.1
+[v0.9.0]: https://github.com/dyokto/opa-authzen-plugin/compare/v0.8.0...v0.9.0
+[v0.8.0]: https://github.com/dyokto/opa-authzen-plugin/compare/v0.7.0...v0.8.0
+[v0.7.0]: https://github.com/dyokto/opa-authzen-plugin/compare/v0.6.1...v0.7.0
+[v0.6.1]: https://github.com/dyokto/opa-authzen-plugin/compare/v0.6.0...v0.6.1
+[v0.6.0]: https://github.com/dyokto/opa-authzen-plugin/compare/v0.5.1...v0.6.0
+[v0.5.1]: https://github.com/dyokto/opa-authzen-plugin/compare/v0.5.0...v0.5.1
+[v0.5.0]: https://github.com/dyokto/opa-authzen-plugin/compare/v0.4.0...v0.5.0
+[v0.4.0]: https://github.com/dyokto/opa-authzen-plugin/compare/v0.3.0...v0.4.0
+[v0.3.0]: https://github.com/dyokto/opa-authzen-plugin/compare/v0.2.5...v0.3.0
+[v0.2.5]: https://github.com/dyokto/opa-authzen-plugin/compare/v0.2.4...v0.2.5
+[v0.2.4]: https://github.com/dyokto/opa-authzen-plugin/compare/v0.2.3...v0.2.4
+[v0.2.3]: https://github.com/dyokto/opa-authzen-plugin/compare/v0.2.2...v0.2.3
+[v0.2.2]: https://github.com/dyokto/opa-authzen-plugin/compare/v0.2.1...v0.2.2
+[v0.2.1]: https://github.com/dyokto/opa-authzen-plugin/compare/v0.2.0...v0.2.1
+[v0.2.0]: https://github.com/dyokto/opa-authzen-plugin/compare/v0.1.0...v0.2.0
+[v0.1.0]: https://github.com/dyokto/opa-authzen-plugin/compare/v0.0.1...v0.1.0
+[v0.0.1]: https://github.com/dyokto/opa-authzen-plugin/releases/tag/v0.0.1

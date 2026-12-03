@@ -1,7 +1,7 @@
 package plugin
 
 import (
-	"github.com/kanywst/opa-authzen-plugin/internal"
+	"github.com/dyokto/opa-authzen-plugin/internal"
 	"github.com/open-policy-agent/opa/v1/plugins"
 )
 
