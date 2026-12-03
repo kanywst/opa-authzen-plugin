@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The evaluation, evaluations and search endpoints now answer 400 `invalid request body` when anything other than whitespace follows the JSON body, such as trailing garbage or a second object. Before, only the first value was read and the rest was dropped.
+
 ### Changed
 
 - **Breaking** for deployments that set `supported_obligations`: the plugin now follows the [AuthZEN Obligations Core](https://openid.github.io/authzen/authzen-obligations-core-1_0.html), which replaced the Obligations Profile upstream. A PEP has to list `obligations` in `context.supported_mandatory_extensions` to receive obligations. Without it, the `obligations` member is removed from the Decision context, and a decision that required obligations becomes a deny. An adopting PEP only receives obligations whose `type` it listed in `context.supported_obligations`; if the policy required another type, the decision becomes a deny. An adopting PEP that sends no `supported_obligations` is treated as having sent an empty array. In a batch, a result that ends the batch keeps its `obligations` next to the short-circuit reason. In Search, the rule runs per result: a result entity whose own `context.obligations` the PEP may not receive is left out of the results. An empty `obligations` array is removed from the response.

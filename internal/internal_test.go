@@ -3647,3 +3647,58 @@ func TestWellKnownAdvertisesSignedMetadata(t *testing.T) {
 		t.Errorf("access_evaluation_endpoint = %q, want %q", got, want)
 	}
 }
+
+func TestTrailingDataAfterRequestBodyIsRejected(t *testing.T) {
+	p := testSearchPlugin(t, `package authzen
+		default allow = true
+	`)
+	const one = `{"subject":{"type":"user","id":"alice"},"action":{"name":"can_read"},"resource":{"type":"account","id":"123"}}`
+	post := func(path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, path, bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		switch path {
+		case "/access/v1/evaluation":
+			p.handleEvaluation(w, req)
+		case "/access/v1/evaluations":
+			p.handleEvaluations(w, req)
+		case "/access/v1/search/subject":
+			p.handleSubjectSearch(w, req)
+		case "/access/v1/search/resource":
+			p.handleResourceSearch(w, req)
+		case "/access/v1/search/action":
+			p.handleActionSearch(w, req)
+		}
+		return w
+	}
+	paths := []string{
+		"/access/v1/evaluation",
+		"/access/v1/evaluations",
+		"/access/v1/search/subject",
+		"/access/v1/search/resource",
+		"/access/v1/search/action",
+	}
+	for _, path := range paths {
+		for name, body := range map[string]string{
+			"trailing garbage": one + "xyz",
+			"second object":    one + one,
+		} {
+			t.Run(path+" "+name, func(t *testing.T) {
+				w := post(path, body)
+				if w.Code != http.StatusBadRequest {
+					t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
+				}
+				if !strings.Contains(w.Body.String(), "invalid request body") {
+					t.Fatalf("expected invalid request body, got %s", w.Body.String())
+				}
+			})
+		}
+	}
+
+	t.Run("a trailing newline is still accepted", func(t *testing.T) {
+		w := post("/access/v1/evaluation", one+"\n")
+		if w.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+		}
+	})
+}
