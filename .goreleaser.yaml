@@ -74,12 +74,12 @@ brews:
   # spiffe-compliance-checker) use the same block. Without the tap token the
   # release goes out without the formula.
   - name: opa-authzen-plugin
-    skip_upload: '{{ if eq .Env.HOMEBREW_TAP_GITHUB_TOKEN "" }}true{{ end }}'
+    skip_upload: '{{ if not (index .Env "HOMEBREW_TAP_GITHUB_TOKEN") }}true{{ end }}'
     repository:
       owner: kanywst
       name: homebrew-tap
       branch: main
-      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+      token: '{{ index .Env "HOMEBREW_TAP_GITHUB_TOKEN" }}'
     homepage: https://github.com/dyokto/opa-authzen-plugin
     description: "OPA extended with the OpenID AuthZEN Authorization API 1.0"
     license: Apache-2.0
