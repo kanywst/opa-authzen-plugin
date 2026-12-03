@@ -397,7 +397,10 @@ test_notification_obligation_on_privileged_cross_owner_update if {
 			"id": morty_todo,
 			"properties": {"ownerID": "morty@the-citadel.com"},
 		},
-		"context": {"supported_obligations": ["notification"]},
+		"context": {
+			"supported_mandatory_extensions": ["obligations"],
+			"supported_obligations": ["notification"],
+		},
 	}
 	ctx.reason == "permitted"
 	ctx.obligations == [{
@@ -409,6 +412,23 @@ test_notification_obligation_on_privileged_cross_owner_update if {
 			"actor": "rick@the-citadel.com",
 		},
 	}]
+}
+
+# Same request from a PEP that lists `notification` but never adopted the
+# extension. It must not receive the obligation.
+test_no_obligation_without_opt_in if {
+	ctx := authzen.decision_context with input as {
+		"subject": {"type": "user", "id": rick_pid},
+		"action": {"name": "can_update_todo"},
+		"resource": {
+			"type": "todo",
+			"id": morty_todo,
+			"properties": {"ownerID": "morty@the-citadel.com"},
+		},
+		"context": {"supported_obligations": ["notification"]},
+	}
+	not ctx.obligations
+	ctx.reason == "permitted"
 }
 
 # Same request, but the PEP declared nothing. The profile's negotiation rule

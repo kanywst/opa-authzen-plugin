@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -91,11 +92,13 @@ type Config struct {
 	// registry is populated by profiles and vendors — so this is operator-
 	// supplied and omitted from the metadata when empty.
 	Capabilities []string `json:"capabilities,omitempty"`
-	// SupportedObligations opts into the AuthZEN Obligations Profile 1.0: the
-	// listed Obligation Types are advertised in the PDP metadata document and
-	// bound the PEP-declared set on each request. Empty means the profile is
-	// not implemented. Obligations themselves travel in the Decision context,
-	// via Config.DecisionContext.
+	// SupportedObligations opts into the AuthZEN Obligations Core: the listed
+	// Obligation Types are advertised in the PDP metadata document together
+	// with the extension's capability URN, bound the PEP-declared set on each
+	// request, and bound the obligations a response may carry (see
+	// applyObligationOutcome). Empty means the extension is not implemented.
+	// Obligations themselves travel in the Decision context, via
+	// Config.DecisionContext.
 	SupportedObligations []string `json:"supported_obligations,omitempty"`
 	// AccessRequestEndpoint advertises the Access Request Endpoint of the
 	// AuthZEN Access Request and Approval Profile 1.0 as
@@ -177,6 +180,14 @@ func Validate(_ *plugins.Manager, bs []byte) (*Config, error) {
 		}
 		cfg.SupportedObligations[i] = trimmed
 	}
+	// Obligations Core, "Discovery: PDP Metadata": a PDP that implements the
+	// extension MUST list its capability URN, so advertising Obligation Types
+	// adds it to `capabilities` unless the operator already did.
+	if len(cfg.SupportedObligations) > 0 && !slices.ContainsFunc(cfg.Capabilities, func(c string) bool {
+		return sameURN(c, obligationsCapability)
+	}) {
+		cfg.Capabilities = append(cfg.Capabilities, obligationsCapability)
+	}
 
 	// The Access Request and Approval Profile requires both of these metadata
 	// members to be HTTPS URIs. They are advertised verbatim, so a bad value
@@ -214,6 +225,14 @@ func Validate(_ *plugins.Manager, bs []byte) (*Config, error) {
 	}
 
 	return &cfg, nil
+}
+
+// sameURN compares two URNs whose "urn:" prefix is already canonical. RFC 8141
+// makes the namespace identifier case-insensitive but not the rest.
+func sameURN(a, b string) bool {
+	nidA, nssA, okA := strings.Cut(strings.TrimPrefix(a, "urn:"), ":")
+	nidB, nssB, okB := strings.Cut(strings.TrimPrefix(b, "urn:"), ":")
+	return okA && okB && strings.EqualFold(nidA, nidB) && nssA == nssB
 }
 
 // validateSignedMetadata checks the operator-supplied `signed_metadata` JWT
@@ -493,8 +512,8 @@ type pdpMetadata struct {
 	AccessRequestEndpoint string   `json:"access_request_endpoint,omitempty"`
 	JWKSURI               string   `json:"jwks_uri,omitempty"`
 	Capabilities          []string `json:"capabilities,omitempty"`
-	// Obligations Profile 1.0. Absence is equivalent to an empty array, so a
-	// PDP that supports none simply omits it.
+	// Obligations Core, "Discovery: PDP Metadata". Absence is equivalent to an
+	// empty array, so a PDP that supports none simply omits it.
 	SupportedObligations []string `json:"supported_obligations,omitempty"`
 	// Section 9.1.3. Omitted unless configured.
 	SignedMetadata string `json:"signed_metadata,omitempty"`
@@ -761,14 +780,38 @@ func buildSearchInput(kind searchKind, subject, action, resource, ctx json.RawMe
 	return input, ""
 }
 
-// applyObligationNegotiation implements the negotiation rule of the AuthZEN
-// Obligations Profile 1.0: a PDP MUST ignore any value in a request's
-// `context.supported_obligations` that it did not itself advertise. Only an
+// Obligations Core identifiers: the extension identifier a PEP lists in
+// `context.supported_mandatory_extensions` to adopt the extension ("Support
+// Opt-In"), and the capability URN a PDP that implements it MUST advertise
+// ("Discovery: PDP Metadata").
+const (
+	obligationsExtension  = "obligations"
+	obligationsCapability = "urn:openid:authzen:capability:obligations"
+)
+
+// adoptsObligations reports whether the request lists `obligations` in
+// `context.supported_mandatory_extensions`. Anything else, including a
+// malformed member, means the PEP has not adopted the extension ("PDP-side
+// handling").
+func adoptsObligations(input map[string]any) bool {
+	ctx, ok := input["context"].(map[string]any)
+	if !ok {
+		return false
+	}
+	list, ok := ctx["supported_mandatory_extensions"].([]any)
+	if !ok {
+		return false
+	}
+	return slices.Contains(list, any(obligationsExtension))
+}
+
+// applyObligationNegotiation implements "Item Negotiation" of the AuthZEN
+// Obligations Core: a PDP MUST ignore any value in a request's
+// `context.supported_obligations` that it did not itself advertise, and MUST
+// treat its absence from an Adopting PEP's request as an empty array. Only an
 // operator who opted in is bound by it, so an unconfigured PDP passes context
-// through untouched. An emptied array is kept rather than deleted — a PEP that
-// declared only unsupported types has said something, which the profile
-// distinguishes from the "no information" of an absent member — while a
-// non-array member conveys no capability at all.
+// through untouched. A member that is not an array conveys no capability and
+// is removed; for an Adopting PEP it then becomes an empty array.
 func applyObligationNegotiation(input map[string]any, advertised []string) {
 	if len(advertised) == 0 {
 		return
@@ -778,12 +821,12 @@ func applyObligationNegotiation(input map[string]any, advertised []string) {
 		return
 	}
 	declared, present := ctx["supported_obligations"]
-	if !present {
-		return
-	}
 	list, ok := declared.([]any)
-	if !ok {
+	if !present || !ok {
 		delete(ctx, "supported_obligations")
+		if adoptsObligations(input) {
+			ctx["supported_obligations"] = []any{}
+		}
 		return
 	}
 	kept := make([]any, 0, len(list))
@@ -793,6 +836,115 @@ func applyObligationNegotiation(input map[string]any, advertised []string) {
 		}
 	}
 	ctx["supported_obligations"] = kept
+}
+
+// applyObligationOutcome enforces "PDP Outcome" of the AuthZEN Obligations
+// Core on a decision and its policy-supplied context, after policy evaluation
+// and before the response leaves the PDP. The rule only binds a PDP that
+// advertises the extension, so with nothing advertised the result is
+// returned unchanged. See obligationOutcome for the rule itself.
+func applyObligationOutcome(input map[string]any, decision bool, decisionCtx json.RawMessage, advertised []string) (bool, json.RawMessage, error) {
+	if len(advertised) == 0 || decisionCtx == nil {
+		return decision, decisionCtx, nil
+	}
+	var ctx map[string]any
+	if err := util.UnmarshalJSON(decisionCtx, &ctx); err != nil {
+		return false, nil, fmt.Errorf("decoding decision context: %w", err)
+	}
+	if _, present := ctx["obligations"]; !present {
+		return decision, decisionCtx, nil
+	}
+	if obligationOutcome(input, ctx) {
+		decision = false
+	}
+	if len(ctx) == 0 {
+		return decision, nil, nil
+	}
+	raw, err := json.Marshal(ctx)
+	if err != nil {
+		return false, nil, err
+	}
+	return decision, raw, nil
+}
+
+// obligationOutcome applies "PDP Outcome" to the `obligations` member of ctx
+// in place and reports whether the decision must become a deny:
+//
+//   - A PEP that has not adopted the extension never receives an
+//     `obligations` member. If the policy required an obligation, the
+//     decision becomes a plain DENY ("The PDP MUST NOT omit a
+//     policy-required obligation and return a PERMIT").
+//   - An Adopting PEP never receives an obligation whose type it did not list
+//     in `supported_obligations`. If the policy required one, the decision
+//     becomes a DENY that carries only the obligations of listed types.
+//
+// An obligation that is not an object with a string `type` cannot be matched
+// against the PEP's list, so it is treated as an unlisted type, and so is an
+// `obligations` member that is not an array. An empty array requires nothing,
+// and since the member MUST be a non-empty array when present, it is dropped.
+func obligationOutcome(input map[string]any, ctx map[string]any) bool {
+	raw, present := ctx["obligations"]
+	if !present {
+		return false
+	}
+	delete(ctx, "obligations")
+	list, isList := raw.([]any)
+	if isList && len(list) == 0 {
+		return false
+	}
+	if !isList || !adoptsObligations(input) {
+		return true
+	}
+	var listed []any
+	if reqCtx, ok := input["context"].(map[string]any); ok {
+		listed, _ = reqCtx["supported_obligations"].([]any)
+	}
+	kept := make([]any, 0, len(list))
+	for _, o := range list {
+		obj, ok := o.(map[string]any)
+		if !ok {
+			continue
+		}
+		typ, ok := obj["type"].(string)
+		if !ok || !slices.Contains(listed, any(typ)) {
+			continue
+		}
+		kept = append(kept, o)
+	}
+	if len(kept) > 0 {
+		ctx["obligations"] = kept
+	}
+	return len(kept) != len(list)
+}
+
+// applySearchObligationOutcome applies "PDP Outcome" per Search result, as
+// "Obligations and Search Requests" requires: a result whose own `context`
+// carries an obligation the PEP may not receive is omitted, "exactly as if
+// access to it had been denied", and obligations the PEP may receive are
+// kept. The plugin builds no top-level Search `context`, so only per-result
+// ones are checked. The filter depends only on the input and the policy
+// result, so page boundaries stay stable across requests.
+func applySearchObligationOutcome(input map[string]any, entities []any, advertised []string) []any {
+	if len(advertised) == 0 {
+		return entities
+	}
+	kept := entities[:0]
+	for _, e := range entities {
+		entity, _ := e.(searchEntity)
+		ctx, ok := entity["context"].(map[string]any)
+		if !ok {
+			kept = append(kept, e)
+			continue
+		}
+		if obligationOutcome(input, ctx) {
+			continue
+		}
+		if len(ctx) == 0 {
+			delete(entity, "context")
+		}
+		kept = append(kept, e)
+	}
+	return kept
 }
 
 // mergeField returns the override if present and non-null, otherwise the default (Section 7.1.1).
@@ -878,7 +1030,7 @@ func (p *AuthZenPlugin) handleEvaluation(w http.ResponseWriter, r *http.Request)
 	applyObligationNegotiation(input, obligations)
 	ev := p.newDecisionLog(r, txn, path, decisionRule).begin()
 
-	decision, decisionCtx, err := p.evalDecision(r.Context(), txn, input, path, decisionRule, ctxRule, contextAlways, ev.regoOptions()...)
+	decision, decisionCtx, err := p.evalDecision(r.Context(), txn, input, path, decisionRule, ctxRule, obligations, contextAlways, ev.regoOptions()...)
 	if err != nil {
 		p.logger.WithFields(map[string]any{"path": path, "decision_rule": decisionRule, "error": err}).Error("AuthZEN evaluation error")
 		ev.log(input, nil, err)
@@ -943,9 +1095,11 @@ func decisionQuery(path, decisionRule, contextRule string, need contextNeed) str
 
 // evalDecision evaluates the decision and, if configured, its context in a
 // single query, so rules and builtins both depend on run once and the context
-// belongs to the evaluation that produced the decision. Path and rules come
-// from a single configSnapshot.
-func (p *AuthZenPlugin) evalDecision(ctx context.Context, txn storage.Transaction, input map[string]any, path, decisionRule, contextRule string, need contextNeed, opts ...func(*rego.Rego)) (bool, json.RawMessage, error) {
+// belongs to the evaluation that produced the decision. The result then goes
+// through the Obligations Core outcome rule (applyObligationOutcome), so
+// every caller returns what the PEP may receive. Path, rules and the
+// advertised Obligation Types come from a single configSnapshot.
+func (p *AuthZenPlugin) evalDecision(ctx context.Context, txn storage.Transaction, input map[string]any, path, decisionRule, contextRule string, advertised []string, need contextNeed, opts ...func(*rego.Rego)) (bool, json.RawMessage, error) {
 	r := rego.New(append([]func(*rego.Rego){
 		rego.Compiler(p.manager.GetCompiler()),
 		rego.Store(p.manager.Store),
@@ -966,7 +1120,7 @@ func (p *AuthZenPlugin) evalDecision(ctx context.Context, txn storage.Transactio
 	if err != nil {
 		return false, nil, err
 	}
-	return decision, decisionCtx, nil
+	return applyObligationOutcome(input, decision, decisionCtx, advertised)
 }
 
 // firstValue unwraps a value collected by decisionQuery: nil when its rule is
@@ -1102,7 +1256,7 @@ func (p *AuthZenPlugin) handleEvaluations(w http.ResponseWriter, r *http.Request
 		path, decisionRule, ctxRule, obligations := p.configSnapshot()
 		applyObligationNegotiation(input, obligations)
 		ev := p.newDecisionLog(r, txn, path, decisionRule).begin()
-		decision, decisionCtx, err := p.evalDecision(r.Context(), txn, input, path, decisionRule, ctxRule, contextAlways, ev.regoOptions()...)
+		decision, decisionCtx, err := p.evalDecision(r.Context(), txn, input, path, decisionRule, ctxRule, obligations, contextAlways, ev.regoOptions()...)
 		if err != nil {
 			p.logger.Error("AuthZEN evaluation error: path=%s.%s error=%v", path, decisionRule, err)
 			ev.log(input, nil, err)
@@ -1154,11 +1308,15 @@ func (p *AuthZenPlugin) handleEvaluations(w http.ResponseWriter, r *http.Request
 
 	// A short-circuited result carries the plugin's own reason context instead
 	// of the policy's, so the policy's context is not evaluated for it.
+	// With the Obligations Core advertised, the context is always evaluated:
+	// the outcome rule needs it to decide whether a permit stands, and a
+	// short-circuited result keeps the obligations it carries.
 	need := contextAlways
-	switch semantic {
-	case semanticDenyOnFirstDeny:
+	switch {
+	case len(obligations) > 0:
+	case semantic == semanticDenyOnFirstDeny:
 		need = contextIfPermit
-	case semanticPermitOnFirstPermit:
+	case semantic == semanticPermitOnFirstPermit:
 		need = contextIfDeny
 	}
 
@@ -1191,7 +1349,7 @@ func (p *AuthZenPlugin) handleEvaluations(w http.ResponseWriter, r *http.Request
 		applyObligationNegotiation(input, obligations)
 		ev := dl.begin()
 
-		decision, decisionCtx, err := p.evalDecision(r.Context(), txn, input, path, decisionRule, ctxRule, need, ev.regoOptions()...)
+		decision, decisionCtx, err := p.evalDecision(r.Context(), txn, input, path, decisionRule, ctxRule, obligations, need, ev.regoOptions()...)
 		if err != nil {
 			p.logger.WithFields(map[string]any{"path": path, "decision_rule": decisionRule, "error": err}).Error("AuthZEN batch evaluation error")
 			ev.log(input, nil, err)
@@ -1206,18 +1364,32 @@ func (p *AuthZenPlugin) handleEvaluations(w http.ResponseWriter, r *http.Request
 
 		if semantic == semanticDenyOnFirstDeny && !decision {
 			// Short-circuit: include reason in context (Section 7.1.2.1).
+			scCtx, err := shortCircuitContext("deny_on_first_deny", decisionCtx)
+			if err != nil {
+				p.logger.WithFields(map[string]any{"path": path, "decision_rule": decisionRule, "error": err}).Error("AuthZEN batch evaluation error")
+				ev.log(input, nil, err)
+				results = append(results, evalErrorResponse(500, "evaluation failed"))
+				break
+			}
 			result := evaluationResponse{
 				Decision: false,
-				Context:  json.RawMessage(`{"code":"200","reason":"deny_on_first_deny"}`),
+				Context:  scCtx,
 			}
 			ev.log(input, result, nil)
 			results = append(results, result)
 			break
 		}
 		if semantic == semanticPermitOnFirstPermit && decision {
+			scCtx, err := shortCircuitContext("permit_on_first_permit", decisionCtx)
+			if err != nil {
+				p.logger.WithFields(map[string]any{"path": path, "decision_rule": decisionRule, "error": err}).Error("AuthZEN batch evaluation error")
+				ev.log(input, nil, err)
+				results = append(results, evalErrorResponse(500, "evaluation failed"))
+				break
+			}
 			result := evaluationResponse{
 				Decision: true,
-				Context:  json.RawMessage(`{"code":"200","reason":"permit_on_first_permit"}`),
+				Context:  scCtx,
 			}
 			ev.log(input, result, nil)
 			results = append(results, result)
@@ -1236,6 +1408,29 @@ func (p *AuthZenPlugin) handleEvaluations(w http.ResponseWriter, r *http.Request
 	if err := json.NewEncoder(w).Encode(evaluationsResponse{Evaluations: results}); err != nil {
 		p.logger.Error("AuthZEN evaluations: failed to encode response: %v", err)
 	}
+}
+
+// shortCircuitContext is the reason context of a result that ends a batch
+// (Section 7.1.2.1). It replaces the policy's context, except for an
+// `obligations` member: the decision that ends the batch holds only with
+// them, so they are carried over. They have already passed
+// applyObligationOutcome. An error means the obligations could not be carried
+// over, and the caller fails the evaluation rather than drop them.
+func shortCircuitContext(reason string, decisionCtx json.RawMessage) (json.RawMessage, error) {
+	ctx := map[string]json.RawMessage{
+		"code":   json.RawMessage(`"200"`),
+		"reason": json.RawMessage(strconv.Quote(reason)),
+	}
+	if decisionCtx != nil {
+		var policy map[string]json.RawMessage
+		if err := json.Unmarshal(decisionCtx, &policy); err != nil {
+			return nil, err
+		}
+		if o, ok := policy["obligations"]; ok {
+			ctx["obligations"] = o
+		}
+	}
+	return json.Marshal(ctx)
 }
 
 // PDP Metadata endpoint (Section 9).
@@ -1435,6 +1630,7 @@ func (p *AuthZenPlugin) handleSearch(w http.ResponseWriter, r *http.Request, kin
 		jsonError(w, "search evaluation failed", http.StatusInternalServerError)
 		return
 	}
+	entities = applySearchObligationOutcome(input, entities, obligations)
 
 	total := len(entities)
 	if offset > total {

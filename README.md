@@ -64,7 +64,7 @@ The plugin registers AuthZEN endpoints directly on OPA's own HTTP server (`:8181
 | Section 10.1 | HTTPS Transport Binding (JSON serialization, Content-Type validation) | ✅ Supported |
 | Section 10.1.3 | X-Request-ID echo | ✅ Supported |
 | Section 11.7 | Request payload protection (body size limit, batch size limit) | ✅ Supported |
-| [Obligations Profile (Draft 1)](https://openid.github.io/authzen/authzen-obligations-profile-1_0.html) | Obligation discovery and PEP-capability negotiation | ✅ Supported (opt-in via `supported_obligations`) |
+| [Obligations Core (Draft 1)](https://openid.github.io/authzen/authzen-obligations-core-1_0.html) | Discovery, opt-in and per-type negotiation, PDP outcome rule | ✅ Supported (opt-in via `supported_obligations`) |
 | [Access Request and Approval Profile (Draft 1)](https://openid.github.io/authzen/authzen-access-request-approval-profile-1_0.html) | PDP discovery: `access_request_endpoint`, `jwks_uri`, capability URN | ✅ Supported (opt-in) — see [below](#access-request-and-approval-profile) |
 | [Access Request and Approval Profile (Draft 1)](https://openid.github.io/authzen/authzen-access-request-approval-profile-1_0.html) | Access Request / Task Status endpoints, approval workflow, token signing | ❌ Not implemented — the profile permits a separate service to host these |
 
@@ -254,7 +254,7 @@ The plugin is configured under the `plugins.authzen` key in the OPA config file:
 | `search.action`     | string | _(unset)_ | Rule name returning the set of permitted actions (enables Action Search)    |
 | `search.max_limit`  | int    | `1000`    | Per-page cap; client `page.limit` is clamped to this value               |
 | `capabilities`      | array  | _(unset)_ | PDP capability URNs advertised in the `capabilities` field of the PDP metadata |
-| `supported_obligations` | array | _(unset)_ | Obligation Types advertised in the PDP metadata; also bounds the PEP-declared set on each request |
+| `supported_obligations` | array | _(unset)_ | Obligation Types advertised in the PDP metadata; also bounds the PEP-declared set and the obligations returned on each request |
 | `access_request_endpoint` | string | _(unset)_ | HTTPS URI advertised as `access_request_endpoint` in the PDP metadata (Access Request and Approval Profile) |
 | `jwks_uri`          | string | _(unset)_ | HTTPS URI advertised as `jwks_uri` in the PDP metadata, for verifying signed values issued under that profile |
 | `signed_metadata`   | string | _(unset)_ | Compact JWS advertised as `signed_metadata` in the PDP metadata (spec Section 9.1.3) |
@@ -269,11 +269,15 @@ The AuthZEN core specification registers no capability URNs of its own (the IANA
 
 `signed_metadata` is a JWT that asserts PDP metadata values as claims, signed or MACed with JWS and carrying an `iss` claim (spec Section 9.1.3). A PEP that supports it must prefer the signed values over the plain ones. The plugin holds no key and does not sign it: sign the JWT outside the plugin and paste the compact serialization into the config. At startup the plugin rejects a value that is not a three-part base64url JWS on one line, has no signature, has a missing or `none` `alg`, has a missing or empty `iss`, or contains a `signed_metadata` claim. It also rejects claims that disagree with the config: `capabilities` and `supported_obligations` must be string arrays holding the configured values, `access_request_endpoint` and `jwks_uri` must be the configured strings, and a `search_*_endpoint` claim must be a string and requires that search to be configured. The signature itself is not verified. Endpoint URLs in the plain document are built from the request's `Host` and `X-Forwarded-*` headers, so a PEP that needs them pinned should read them from the signed claims.
 
-### Obligations Profile
+### Obligations Core
 
-`supported_obligations` opts the PDP into the [AuthZEN Profile for Obligations (Draft 1)](https://openid.github.io/authzen/authzen-obligations-profile-1_0.html). Set it to the Obligation Types your policies may issue — a type registered in the "AuthZEN Obligation Types" registry (`step-up`, `notification`, `session_termination`) or the literal `custom`. The registry is IANA "Specification Required" and therefore extensible, so unregistered values are accepted; only empty entries are rejected at startup.
+`supported_obligations` opts the PDP into the [AuthZEN Obligations Core (Draft 1)](https://openid.github.io/authzen/authzen-obligations-core-1_0.html). Set it to the Obligation Types your policies may issue — a type from the [Standard Types Profile](https://openid.github.io/authzen/authzen-obligations-standard-types-profile-1_0.html) (`step-up`, `notification`, `session_termination`) or the literal `custom`. The "AuthZEN Obligation Types" registry is IANA "Specification Required" and therefore extensible, so unregistered values are accepted; only empty entries are rejected at startup.
 
-The list does two things. It is advertised as the `supported_obligations` member of the PDP metadata, so a PEP can discover which types it must be prepared to execute. And it bounds the PEP's own `context.supported_obligations` array on each request: the profile requires a PDP to ignore any declared value it did not itself advertise, so the plugin filters the member before the input reaches Rego. Your policy can therefore read `input.context.supported_obligations` and trust every entry is a type this PDP is configured to issue. A member that survives filtering as an empty array is kept — a PEP declaring only unsupported types is telling you something, which the profile distinguishes from an absent member — while a member that is not an array at all is removed.
+The list does three things.
+
+- It is advertised as the `supported_obligations` member of the PDP metadata, and `urn:openid:authzen:capability:obligations` is added to `capabilities`, so a PEP can discover the extension and the types it must be prepared to execute. If you also set `signed_metadata`, its `capabilities` claim has to include that URN.
+- It bounds the PEP's own `context.supported_obligations` array on each request. The extension requires a PDP to ignore any declared value it did not itself advertise, so the plugin filters the member before the input reaches Rego, and your policy can trust every entry is a type this PDP is configured to issue. A member that is not an array is removed. A PEP that adopted the extension (below) and sent no usable array gets an empty one, which is how the extension says to read the omission.
+- It bounds what leaves the PDP. A PEP adopts the extension by listing `obligations` in `context.supported_mandatory_extensions`. After the policy runs, the plugin applies the extension's PDP outcome rule to the `obligations` member of the Decision context: a PEP that has not adopted the extension never receives it, and if the policy required an obligation the decision becomes a deny; an adopting PEP never receives an obligation whose `type` it did not list, and if the policy required one the decision becomes a deny that keeps only the listed ones. An empty `obligations` array requires nothing: it is removed and the decision stands, since the extension only allows a non-empty array.
 
 The obligations themselves ride in the Decision `context`, which the `decision_context` rule supplies, so a policy issuing obligations sets both keys:
 
@@ -299,7 +303,11 @@ obligations_ctx := {"obligations": [{
 }
 ```
 
-Leaving `supported_obligations` unset means the PDP does not implement the profile: the metadata member is omitted and request context reaches the policy untouched. If your policy already reads `input.context.supported_obligations` for its own purposes, note that opting in changes what it sees.
+Because the plugin enforces the outcome rule, the policy does not have to check `supported_mandatory_extensions` itself; checking `supported_obligations` lets it pick a type the PEP can execute instead of ending in a deny. In a batch, the rule runs per evaluation, and a result that ends the batch under `deny_on_first_deny` or `permit_on_first_permit` keeps its `obligations` next to the reason. In Search, a result entity may carry its own `context` with `obligations`; the rule runs per result, and a result whose obligations the PEP may not receive is left out of the results, as if access to it had been denied.
+
+The opt-in changes what a PEP receives, so the extension requires the PDP to honor it only from an authenticated PEP. The plugin does not authenticate callers itself. Run OPA with `--authentication` and `--authorization`, which cover the AuthZEN endpoints too, or put an authenticating proxy (mTLS, for example) in front of it. A PEP that forwards its own callers' `context` unchecked lets them forge the opt-in.
+
+Leaving `supported_obligations` unset means the PDP does not implement the extension: the metadata member is omitted, request context reaches the policy untouched, and the Decision context is returned as the policy wrote it. If your policy already reads `input.context.supported_obligations` for its own purposes, note that opting in changes what it sees.
 
 The plugin paginates over the **entire** result set returned by the Rego rule, sorting by the entity's `type`+`id` (or `name` for actions) so page boundaries are stable across requests. If your search rules can return very large candidate sets (tens of thousands), prefer filtering inside Rego rather than relying on the plugin's per-page slicing — the rule still runs once per page request, so heavy candidate sets are paid for every call.
 

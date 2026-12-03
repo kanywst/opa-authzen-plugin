@@ -477,10 +477,17 @@ test_decision_context "context/reason on unknown subject" \
   '{"reason":"unknown_subject"}'
 
 # Obligation on a permit: Rick (admin) mutates a todo Morty owns, and the PEP
-# declared it can execute `notification`, so the owner must be notified.
+# adopted the Obligations Core and declared it can execute `notification`, so
+# the owner must be notified.
 test_decision_context "obligations/notification issued on cross-owner update" \
-  '{"subject":{"type":"user","id":"'"$RICK"'"},"action":{"name":"can_update_todo"},"resource":{"type":"todo","id":"'"$MORTY_TODO"'","properties":{"ownerID":"morty@the-citadel.com"}},"context":{"supported_obligations":["notification"]}}' \
+  '{"subject":{"type":"user","id":"'"$RICK"'"},"action":{"name":"can_update_todo"},"resource":{"type":"todo","id":"'"$MORTY_TODO"'","properties":{"ownerID":"morty@the-citadel.com"}},"context":{"supported_mandatory_extensions":["obligations"],"supported_obligations":["notification"]}}' \
   '{"reason":"permitted","negotiated_obligations":["notification"],"obligations":[{"id":"notify-owner-'"$MORTY_TODO"'","type":"notification","properties":{"recipient":"morty@the-citadel.com","event":"can_update_todo","actor":"rick@the-citadel.com"}}]}'
+
+# Same request without the opt-in: the PEP never adopted the extension, so it
+# gets no obligation even though it lists `notification`.
+test_decision_context "obligations/none without supported_mandatory_extensions" \
+  '{"subject":{"type":"user","id":"'"$RICK"'"},"action":{"name":"can_update_todo"},"resource":{"type":"todo","id":"'"$MORTY_TODO"'","properties":{"ownerID":"morty@the-citadel.com"}},"context":{"supported_obligations":["notification"]}}' \
+  '{"reason":"permitted","negotiated_obligations":["notification"]}'
 
 # PEP silent: no obligation, and an absent member stays absent rather than
 # becoming an empty array.
@@ -492,7 +499,7 @@ test_decision_context "obligations/none when PEP declares nothing" \
 # so the echoed set is exactly ["notification"]. Fails against an unfiltered
 # PDP, which echoes carrier-pigeon back.
 test_decision_context "obligations/unadvertised type filtered out" \
-  '{"subject":{"type":"user","id":"'"$RICK"'"},"action":{"name":"can_update_todo"},"resource":{"type":"todo","id":"'"$MORTY_TODO"'","properties":{"ownerID":"morty@the-citadel.com"}},"context":{"supported_obligations":["notification","carrier-pigeon"]}}' \
+  '{"subject":{"type":"user","id":"'"$RICK"'"},"action":{"name":"can_update_todo"},"resource":{"type":"todo","id":"'"$MORTY_TODO"'","properties":{"ownerID":"morty@the-citadel.com"}},"context":{"supported_mandatory_extensions":["obligations"],"supported_obligations":["notification","carrier-pigeon"]}}' \
   '{"reason":"permitted","negotiated_obligations":["notification"],"obligations":[{"id":"notify-owner-'"$MORTY_TODO"'","type":"notification","properties":{"recipient":"morty@the-citadel.com","event":"can_update_todo","actor":"rick@the-citadel.com"}}]}'
 
 # `step-up` is a registered type but not advertised here, so it filters down
@@ -510,7 +517,7 @@ test_decision_context "obligations/none on own todo" \
 # carries a duty.
 batch_ctx_resp=$(curl -s -X POST "${PDP_URL}/access/v1/evaluations" \
   -H "Content-Type: application/json" \
-  -d '{"subject":{"type":"user","id":"'"$RICK"'"},"action":{"name":"can_update_todo"},"context":{"supported_obligations":["notification"]},"evaluations":[{"resource":{"type":"todo","id":"7240d0db-8ff0-41ec-98b2-34a096273b92","properties":{"ownerID":"rick@the-citadel.com"}}},{"resource":{"type":"todo","id":"'"$MORTY_TODO"'","properties":{"ownerID":"morty@the-citadel.com"}}}]}')
+  -d '{"subject":{"type":"user","id":"'"$RICK"'"},"action":{"name":"can_update_todo"},"context":{"supported_mandatory_extensions":["obligations"],"supported_obligations":["notification"]},"evaluations":[{"resource":{"type":"todo","id":"7240d0db-8ff0-41ec-98b2-34a096273b92","properties":{"ownerID":"rick@the-citadel.com"}}},{"resource":{"type":"todo","id":"'"$MORTY_TODO"'","properties":{"ownerID":"morty@the-citadel.com"}}}]}')
 batch_ctx_check=$(BODY="$batch_ctx_resp" python3 <<'EOF'
 import json, os
 evals = json.loads(os.environ["BODY"]).get("evaluations", [])
@@ -581,7 +588,7 @@ try:
     ok = isinstance(m.get("policy_decision_point"), str)
     ok = ok and all(isinstance(m.get(k), str) and m[k].endswith(suf) for k, suf in checks)
     caps = m.get("capabilities")
-    ok = ok and isinstance(caps, list) and caps == ["urn:kanywst:authzen:capability:todo-interop"]
+    ok = ok and isinstance(caps, list) and caps == ["urn:kanywst:authzen:capability:todo-interop", "urn:openid:authzen:capability:obligations"]
     ok = ok and m.get("supported_obligations") == ["notification"]
     # Access Request and Approval Profile discovery: advertised verbatim from
     # config, not derived from the request host like the endpoints above.

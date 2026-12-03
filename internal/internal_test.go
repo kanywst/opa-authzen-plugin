@@ -3200,7 +3200,7 @@ func TestDecisionQuery(t *testing.T) {
 	}
 }
 
-// --- Obligations Profile 1.0 ----------------------------------------------
+// --- Obligations Core -------------------------------------------------------
 
 // obligationEchoModule reflects what the policy saw back through the Decision
 // context. The rule is undefined — so the response carries no context — when
