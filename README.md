@@ -228,7 +228,7 @@ make docker-build
 make docker-run
 ```
 
-The published image is `ghcr.io/dyokto/opa-authzen-plugin`. Releases up to v0.12.1 were published as `ghcr.io/dyokto/opa-authzen-plugin`; those tags stay available but receive no new pushes. Pass `--addr 0.0.0.0:8181` when you publish the port: OPA binds `localhost` by default, so a container started without it accepts no connections from outside itself.
+The published image is `ghcr.io/dyokto/opa-authzen-plugin`. Releases up to v0.12.1 were published as `ghcr.io/kanywst/opa-authzen-plugin`; those tags stay available but receive no new pushes. Pass `--addr 0.0.0.0:8181` when you publish the port: OPA binds `localhost` by default, so a container started without it accepts no connections from outside itself.
 
 ```bash
 docker run --rm -p 8181:8181 -v "$PWD/example:/example:ro" \
