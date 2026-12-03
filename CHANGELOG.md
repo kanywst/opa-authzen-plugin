@@ -7,18 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.13.0] - 2026-12-03
+
+The first release from `dyokto/opa-authzen-plugin`. The Go module path changes, and so does the image name. Configuration and policies work as before.
+
 ### Changed
 
 - The repository moved from `github.com/kanywst/opa-authzen-plugin` to `github.com/dyokto/opa-authzen-plugin`. GitHub redirects the old URLs.
 - **Breaking:** the Go module path is now `github.com/dyokto/opa-authzen-plugin`. Update imports and `go.mod` requirements when upgrading. v0.12.1 and earlier stay available under `github.com/kanywst/opa-authzen-plugin` in the Go module proxy.
 - Images are published as `ghcr.io/dyokto/opa-authzen-plugin`. The existing `ghcr.io/kanywst/opa-authzen-plugin` tags (up to `0.12.1`, `0.12` and `latest`) stay available but receive no new pushes.
 - Release binaries and images are signed by the workflows in `dyokto/opa-authzen-plugin`, so `cosign` verification of new releases uses the identity regexp `^https://github\.com/dyokto/opa-authzen-plugin/...`. Releases up to v0.12.1 keep the `kanywst` identity; [RELEASE.md](RELEASE.md#verifying-a-release) shows both.
-- The `interop/todo` suite pins `PDP_VERSION` to 0.12 by default. Its standalone default image and the Kubernetes example keep pulling `ghcr.io/kanywst/opa-authzen-plugin` until the first release from dyokto.
+- The `interop/todo` suite and the Kubernetes example pull `ghcr.io/dyokto/opa-authzen-plugin`, pinned to 0.13.
 - Every GitHub Action in the workflows is pinned to a full commit SHA.
 
 ### Fixed
 
-- When decision_context is configured, the decision and its context are now evaluated within a single query rather than two separate queries. Previously, rules shared by both evaluations, including calls to built-in functions such as http.send, were evaluated twice per decision, potentially resulting in inconsistencies between the decision and its returned context.
+- When `decision_context` is configured, the decision and its context are now evaluated within a single query rather than two separate queries. Previously, rules shared by both evaluations, including calls to built-in functions such as `http.send`, were evaluated twice per decision, potentially resulting in inconsistencies between the decision and its returned context.
+
+### Compatibility
+
+- Built against OPA v1.23.0, up from v1.22.4 in v0.12.1. OPA v1.23.0 roots a bundle at its `.manifest` file: a bundle tarball loaded from disk with `-b` must have `.manifest` at the root of the archive, and bundles signed with `opa sign` or `opa build -b` by older OPA versions must be re-signed. Bundles downloaded by the bundle plugin still load as before, with a warning. See the [OPA v1.23.0 release notes](https://github.com/open-policy-agent/opa/releases/tag/v1.23.0).
+
+---
 
 ## [v0.12.1] - 2026-11-18
 
@@ -458,7 +468,8 @@ Packaging only. Plugin behavior is identical to v0.5.0 — `internal/` has no no
 
 ---
 
-[Unreleased]: https://github.com/dyokto/opa-authzen-plugin/compare/v0.12.1...HEAD
+[Unreleased]: https://github.com/dyokto/opa-authzen-plugin/compare/v0.13.0...HEAD
+[v0.13.0]: https://github.com/dyokto/opa-authzen-plugin/compare/v0.12.1...v0.13.0
 [v0.12.1]: https://github.com/dyokto/opa-authzen-plugin/compare/v0.12.0...v0.12.1
 [v0.12.0]: https://github.com/dyokto/opa-authzen-plugin/compare/v0.11.0...v0.12.0
 [v0.11.0]: https://github.com/dyokto/opa-authzen-plugin/compare/v0.10.0...v0.11.0
