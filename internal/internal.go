@@ -878,17 +878,9 @@ func (p *AuthZenPlugin) handleEvaluation(w http.ResponseWriter, r *http.Request)
 	applyObligationNegotiation(input, obligations)
 	ev := p.newDecisionLog(r, txn, path, decisionRule).begin()
 
-	decision, err := p.evalDecision(r.Context(), txn, input, path, decisionRule, ev.regoOptions()...)
+	decision, decisionCtx, err := p.evalDecision(r.Context(), txn, input, path, decisionRule, ctxRule, contextAlways, ev.regoOptions()...)
 	if err != nil {
 		p.logger.WithFields(map[string]any{"path": path, "decision_rule": decisionRule, "error": err}).Error("AuthZEN evaluation error")
-		ev.log(input, nil, err)
-		jsonError(w, "evaluation failed", http.StatusInternalServerError)
-		return
-	}
-
-	decisionCtx, err := p.evalDecisionContext(r.Context(), txn, input, path, ctxRule, ev.regoOptions()...)
-	if err != nil {
-		p.logger.WithFields(map[string]any{"path": path, "error": err}).Error("AuthZEN decision context error")
 		ev.log(input, nil, err)
 		jsonError(w, "evaluation failed", http.StatusInternalServerError)
 		return
@@ -908,16 +900,82 @@ func (p *AuthZenPlugin) handleEvaluation(w http.ResponseWriter, r *http.Request)
 	}
 }
 
-// evalDecision evaluates the configured decision rule under the given package
-// path and returns the boolean decision. Path and rule come from a single
-// configSnapshot.
-func (p *AuthZenPlugin) evalDecision(ctx context.Context, txn storage.Transaction, input map[string]any, path, rule string, opts ...func(*rego.Rego)) (bool, error) {
-	val, err := p.evalRuleWithTxn(ctx, txn, input, path, rule, opts...)
-	if err != nil {
-		return false, err
+// contextNeed says for which decisions the decision-context rule is evaluated.
+// A short-circuiting batch semantic (Section 7.1.2.1) answers the decision
+// that ends the batch with a reason context of its own, so the policy's
+// context is not evaluated for it.
+type contextNeed int
+
+const (
+	// contextAlways evaluates the decision context for every decision.
+	contextAlways contextNeed = iota
+	// contextIfPermit evaluates it only for a permit (deny_on_first_deny).
+	contextIfPermit
+	// contextIfDeny evaluates it only for a deny (permit_on_first_permit).
+	contextIfDeny
+)
+
+// Query variables the decision and the decision context are bound to.
+const (
+	decisionVar        = "decision"
+	decisionContextVar = "decision_context"
+)
+
+// decisionQuery builds one query for the decision rule and, if set, the
+// decision-context rule. Each value is collected into an array, so an
+// undefined context rule cannot make the query undefined; need guards the
+// context.
+func decisionQuery(path, decisionRule, contextRule string, need contextNeed) string {
+	pkg := "data." + strings.ReplaceAll(path, "/", ".")
+	q := fmt.Sprintf("%s := [d | d := %s.%s]", decisionVar, pkg, decisionRule)
+	if contextRule == "" {
+		return q
 	}
-	decision, _ := val.(bool)
-	return decision, nil
+	guard := ""
+	switch need {
+	case contextIfPermit:
+		guard = decisionVar + " == [true]; "
+	case contextIfDeny:
+		guard = decisionVar + " != [true]; "
+	}
+	return q + fmt.Sprintf("; %s := [c | %sc := %s.%s]", decisionContextVar, guard, pkg, contextRule)
+}
+
+// evalDecision evaluates the decision and, if configured, its context in a
+// single query, so rules and builtins both depend on run once and the context
+// belongs to the evaluation that produced the decision. Path and rules come
+// from a single configSnapshot.
+func (p *AuthZenPlugin) evalDecision(ctx context.Context, txn storage.Transaction, input map[string]any, path, decisionRule, contextRule string, need contextNeed, opts ...func(*rego.Rego)) (bool, json.RawMessage, error) {
+	r := rego.New(append([]func(*rego.Rego){
+		rego.Compiler(p.manager.GetCompiler()),
+		rego.Store(p.manager.Store),
+		rego.Transaction(txn),
+		rego.Input(input),
+		rego.Query(decisionQuery(path, decisionRule, contextRule, need)),
+	}, opts...)...)
+
+	rs, err := r.Eval(ctx)
+	if err != nil {
+		return false, nil, fmt.Errorf("evaluating policy: %w", err)
+	}
+	if len(rs) == 0 {
+		return false, nil, nil
+	}
+	decision, _ := firstValue(rs[0].Bindings[decisionVar]).(bool)
+	decisionCtx, err := decisionContextValue(contextRule, firstValue(rs[0].Bindings[decisionContextVar]))
+	if err != nil {
+		return false, nil, err
+	}
+	return decision, decisionCtx, nil
+}
+
+// firstValue unwraps a value collected by decisionQuery: nil when its rule is
+// undefined or was not evaluated.
+func firstValue(v any) any {
+	if vs, ok := v.([]any); ok && len(vs) > 0 {
+		return vs[0]
+	}
+	return nil
 }
 
 // configSnapshot reads the settings that an evaluation request depends on
@@ -929,23 +987,14 @@ func (p *AuthZenPlugin) configSnapshot() (path, decisionRule, contextRule string
 	return p.cfg.Path, p.cfg.Decision, p.cfg.DecisionContext, p.cfg.SupportedObligations
 }
 
-// evalDecisionContext evaluates the configured decision-context rule (if any)
-// under the given transaction and returns its value as the OPTIONAL `context`
+// decisionContextValue converts the value of the decision-context rule (if any),
+// evaluated together with the decision, into the OPTIONAL `context`
 // member of the Decision (Section 5.5.1). It returns a nil RawMessage — so the
 // `context` member is omitted — when no rule is configured, the rule is
 // undefined, or it yields JSON null or an empty object (nothing to convey).
 // The spec requires `context` to be an object, so a non-object result is
-// reported as an error. Shares the caller's transaction and configSnapshot
-// with the decision evaluation.
-func (p *AuthZenPlugin) evalDecisionContext(ctx context.Context, txn storage.Transaction, input map[string]any, path, rule string, opts ...func(*rego.Rego)) (json.RawMessage, error) {
-	if rule == "" {
-		return nil, nil
-	}
-
-	val, err := p.evalRuleWithTxn(ctx, txn, input, path, rule, opts...)
-	if err != nil {
-		return nil, err
-	}
+// reported as an error.
+func decisionContextValue(rule string, val any) (json.RawMessage, error) {
 	if val == nil {
 		return nil, nil
 	}
@@ -960,8 +1009,8 @@ func (p *AuthZenPlugin) evalDecisionContext(ctx context.Context, txn storage.Tra
 }
 
 // evalRuleWithTxn evaluates an arbitrary rule under the configured package
-// path and returns the raw value. Used by both the Access Evaluation and
-// Search handlers. An optional existing transaction may be passed; if nil,
+// path and returns the raw value. Used by the search handlers.
+// An optional existing transaction may be passed; if nil,
 // a fresh one is created and aborted on return.
 func (p *AuthZenPlugin) evalRuleWithTxn(ctx context.Context, txn storage.Transaction, input map[string]any, path, rule string, opts ...func(*rego.Rego)) (any, error) {
 	var err error
@@ -1053,16 +1102,9 @@ func (p *AuthZenPlugin) handleEvaluations(w http.ResponseWriter, r *http.Request
 		path, decisionRule, ctxRule, obligations := p.configSnapshot()
 		applyObligationNegotiation(input, obligations)
 		ev := p.newDecisionLog(r, txn, path, decisionRule).begin()
-		decision, err := p.evalDecision(r.Context(), txn, input, path, decisionRule, ev.regoOptions()...)
+		decision, decisionCtx, err := p.evalDecision(r.Context(), txn, input, path, decisionRule, ctxRule, contextAlways, ev.regoOptions()...)
 		if err != nil {
 			p.logger.Error("AuthZEN evaluation error: path=%s.%s error=%v", path, decisionRule, err)
-			ev.log(input, nil, err)
-			jsonError(w, "evaluation failed", http.StatusInternalServerError)
-			return
-		}
-		decisionCtx, err := p.evalDecisionContext(r.Context(), txn, input, path, ctxRule, ev.regoOptions()...)
-		if err != nil {
-			p.logger.WithFields(map[string]any{"path": path, "error": err}).Error("AuthZEN decision context error")
 			ev.log(input, nil, err)
 			jsonError(w, "evaluation failed", http.StatusInternalServerError)
 			return
@@ -1110,6 +1152,16 @@ func (p *AuthZenPlugin) handleEvaluations(w http.ResponseWriter, r *http.Request
 	// Each evaluated item is a decision of its own; they share a batch ID.
 	dl := p.newDecisionLog(r, txn, path, decisionRule).forBatch()
 
+	// A short-circuited result carries the plugin's own reason context instead
+	// of the policy's, so the policy's context is not evaluated for it.
+	need := contextAlways
+	switch semantic {
+	case semanticDenyOnFirstDeny:
+		need = contextIfPermit
+	case semanticPermitOnFirstPermit:
+		need = contextIfDeny
+	}
+
 	results := make([]evaluationResponse, 0, len(req.Evaluations))
 
 	for _, item := range req.Evaluations {
@@ -1139,7 +1191,7 @@ func (p *AuthZenPlugin) handleEvaluations(w http.ResponseWriter, r *http.Request
 		applyObligationNegotiation(input, obligations)
 		ev := dl.begin()
 
-		decision, err := p.evalDecision(r.Context(), txn, input, path, decisionRule, ev.regoOptions()...)
+		decision, decisionCtx, err := p.evalDecision(r.Context(), txn, input, path, decisionRule, ctxRule, need, ev.regoOptions()...)
 		if err != nil {
 			p.logger.WithFields(map[string]any{"path": path, "decision_rule": decisionRule, "error": err}).Error("AuthZEN batch evaluation error")
 			ev.log(input, nil, err)
@@ -1175,17 +1227,6 @@ func (p *AuthZenPlugin) handleEvaluations(w http.ResponseWriter, r *http.Request
 		// Surface the optional policy-supplied decision context (Section
 		// 5.5.1) on non-short-circuit results. Short-circuit results above
 		// carry the plugin's own reason context instead.
-		decisionCtx, err := p.evalDecisionContext(r.Context(), txn, input, path, ctxRule, ev.regoOptions()...)
-		if err != nil {
-			p.logger.WithFields(map[string]any{"path": path, "error": err}).Error("AuthZEN batch decision context error")
-			ev.log(input, nil, err)
-			results = append(results, evalErrorResponse(500, "evaluation failed"))
-			if semantic == semanticDenyOnFirstDeny {
-				break
-			}
-			continue
-		}
-
 		result := evaluationResponse{Decision: decision, Context: decisionCtx}
 		ev.log(input, result, nil)
 		results = append(results, result)

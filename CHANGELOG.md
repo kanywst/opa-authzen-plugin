@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `interop/todo` suite pins `PDP_VERSION` to 0.12 by default. Its standalone default image and the Kubernetes example keep pulling `ghcr.io/kanywst/opa-authzen-plugin` until the first release from dyokto.
 - Every GitHub Action in the workflows is pinned to a full commit SHA.
 
+### Fixed
+
+- When decision_context is configured, the decision and its context are now evaluated within a single query rather than two separate queries. Previously, rules shared by both evaluations, including calls to built-in functions such as http.send, were evaluated twice per decision, potentially resulting in inconsistencies between the decision and its returned context.
+
 ## [v0.12.1] - 2026-11-18
 
 A security rebuild of the binaries and the image, on OPA v1.22.4. No configuration change is needed to upgrade.

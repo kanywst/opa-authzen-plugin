@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/open-policy-agent/opa/v1/plugins"
@@ -2986,6 +2987,216 @@ func TestEvaluationsBackwardCompatSurfacesDecisionContext(t *testing.T) {
 	resp := decodeSingleResp(t, w)
 	if resp.Context == nil {
 		t.Fatal("expected decision context in backward-compat response")
+	}
+}
+
+// countingPIP serves an external information point that counts its calls and
+// answers each with the running count, so a policy reports how often it asked.
+func countingPIP(tb testing.TB) (url string, calls *atomic.Int64) {
+	tb.Helper()
+	calls = new(atomic.Int64)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if _, err := fmt.Fprintf(w, `{"calls": %d}`, calls.Add(1)); err != nil {
+			tb.Errorf("PIP: writing response: %v", err)
+		}
+	}))
+	tb.Cleanup(srv.Close)
+	return srv.URL, calls
+}
+
+// pipDerivedModule derives the decision from the decision context, which asks
+// the PIP at url: the decision and its context share a rule.
+func pipDerivedModule(url string) string {
+	return fmt.Sprintf(`
+		package authzen
+		default allow := false
+		reason := {"calls": http.send({"method": "GET", "url": %q}).body.calls}
+		allow if reason.calls > 0
+	`, url)
+}
+
+// pipContextModule asks the PIP at url for the decision context only.
+func pipContextModule(url string) string {
+	return fmt.Sprintf(`
+		package authzen
+		default allow := false
+		allow if input.subject.id == "alice"
+		reason := {"calls": http.send({"method": "GET", "url": %q}).body.calls}
+	`, url)
+}
+
+// The decision and its context come from one evaluation: a rule both depend on
+// runs once per decision, and the context describes the evaluation that
+// produced the decision.
+func TestDecisionContextSharesEvaluationWithDecision(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		post func(*AuthZenPlugin, string) *httptest.ResponseRecorder
+	}{
+		{"evaluation", postEvaluation},
+		{"evaluations without array", postEvaluations},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			url, calls := countingPIP(t)
+			p := testContextPlugin(t, pipDerivedModule(url))
+
+			w := tt.post(p, singleEvalBody)
+			if w.Code != http.StatusOK {
+				t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+			}
+			resp := decodeSingleResp(t, w)
+			if !resp.Decision {
+				t.Error("expected decision=true")
+			}
+			if got, want := string(resp.Context), `{"calls":1}`; got != want {
+				t.Errorf("context: got %s, want %s", got, want)
+			}
+			if got := calls.Load(); got != 1 {
+				t.Errorf("PIP calls: got %d, want 1", got)
+			}
+		})
+	}
+}
+
+func TestEvaluationsBatchDecisionContextSharesEvaluation(t *testing.T) {
+	url, calls := countingPIP(t)
+	p := testContextPlugin(t, pipDerivedModule(url))
+
+	w := postEvaluations(p, `{
+		"action": {"name": "read"},
+		"resource": {"type": "doc", "id": "1"},
+		"options": {"evaluations_semantic": "execute_all"},
+		"evaluations": [
+			{"subject": {"type": "user", "id": "alice"}},
+			{"subject": {"type": "user", "id": "bob"}}
+		]
+	}`)
+
+	resp := decodeBatchResp(t, w)
+	if len(resp.Evaluations) != 2 {
+		t.Fatalf("expected 2 results, got %d", len(resp.Evaluations))
+	}
+	// One PIP call per item, and each item's context is its own call.
+	for i, e := range resp.Evaluations {
+		if !e.Decision {
+			t.Errorf("evaluation[%d]: expected decision=true", i)
+		}
+		if got, want := string(e.Context), fmt.Sprintf(`{"calls":%d}`, i+1); got != want {
+			t.Errorf("evaluation[%d]: context: got %s, want %s", i, got, want)
+		}
+	}
+	if got := calls.Load(); got != 2 {
+		t.Errorf("PIP calls: got %d, want 2", got)
+	}
+}
+
+// A short-circuited batch item is answered with the plugin's reason context,
+// so the policy's decision context is not evaluated for it — neither its
+// builtins run nor can its errors fail the item.
+func TestEvaluationsShortCircuitSkipsDecisionContext(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		semantic evaluationSemantic
+		order    []string // subject IDs; alice is permitted, bob is denied
+		want     []string // expected result contexts
+	}{
+		{
+			name:     "deny_on_first_deny",
+			semantic: semanticDenyOnFirstDeny,
+			order:    []string{"alice", "bob"},
+			want:     []string{`{"calls":1}`, `{"code":"200","reason":"deny_on_first_deny"}`},
+		},
+		{
+			name:     "permit_on_first_permit",
+			semantic: semanticPermitOnFirstPermit,
+			order:    []string{"bob", "alice"},
+			want:     []string{`{"calls":1}`, `{"code":"200","reason":"permit_on_first_permit"}`},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			url, calls := countingPIP(t)
+			p := testContextPlugin(t, pipContextModule(url))
+
+			w := postEvaluations(p, fmt.Sprintf(`{
+				"action": {"name": "read"},
+				"resource": {"type": "doc", "id": "1"},
+				"options": {"evaluations_semantic": %q},
+				"evaluations": [
+					{"subject": {"type": "user", "id": %q}},
+					{"subject": {"type": "user", "id": %q}}
+				]
+			}`, tt.semantic, tt.order[0], tt.order[1]))
+
+			resp := decodeBatchResp(t, w)
+			if len(resp.Evaluations) != len(tt.want) {
+				t.Fatalf("expected %d results, got %d", len(tt.want), len(resp.Evaluations))
+			}
+			for i, e := range resp.Evaluations {
+				if got := string(e.Context); got != tt.want[i] {
+					t.Errorf("evaluation[%d]: context: got %s, want %s", i, got, tt.want[i])
+				}
+			}
+			if got := calls.Load(); got != 1 {
+				t.Errorf("PIP calls: got %d, want 1 (none for the short-circuited item)", got)
+			}
+		})
+	}
+
+	t.Run("invalid context", func(t *testing.T) {
+		p := testContextPlugin(t, `
+			package authzen
+			default allow := false
+			allow if input.subject.id == "alice"
+			reason := "not an object"
+		`)
+
+		w := postEvaluations(p, `{
+			"action": {"name": "read"},
+			"resource": {"type": "doc", "id": "1"},
+			"options": {"evaluations_semantic": "deny_on_first_deny"},
+			"evaluations": [{"subject": {"type": "user", "id": "bob"}}]
+		}`)
+
+		resp := decodeBatchResp(t, w)
+		if len(resp.Evaluations) != 1 {
+			t.Fatalf("expected 1 result, got %d", len(resp.Evaluations))
+		}
+		if got, want := string(resp.Evaluations[0].Context), `{"code":"200","reason":"deny_on_first_deny"}`; got != want {
+			t.Errorf("context: got %s, want %s", got, want)
+		}
+	})
+}
+
+func TestDecisionQuery(t *testing.T) {
+	for _, tt := range []struct {
+		name                    string
+		path, decision, context string
+		need                    contextNeed
+		want                    string
+	}{
+		{
+			name: "decision only", path: "authzen", decision: "allow",
+			want: `decision := [d | d := data.authzen.allow]`,
+		},
+		{
+			name: "with context", path: "tcs/brp", decision: "allow", context: "reason",
+			want: `decision := [d | d := data.tcs.brp.allow]; decision_context := [c | c := data.tcs.brp.reason]`,
+		},
+		{
+			name: "context only for a permit", path: "authzen", decision: "allow", context: "reason", need: contextIfPermit,
+			want: `decision := [d | d := data.authzen.allow]; decision_context := [c | decision == [true]; c := data.authzen.reason]`,
+		},
+		{
+			name: "context only for a deny", path: "authzen", decision: "allow", context: "reason", need: contextIfDeny,
+			want: `decision := [d | d := data.authzen.allow]; decision_context := [c | decision != [true]; c := data.authzen.reason]`,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := decisionQuery(tt.path, tt.decision, tt.context, tt.need); got != tt.want {
+				t.Errorf("got  %s\nwant %s", got, tt.want)
+			}
+		})
 	}
 }
 
