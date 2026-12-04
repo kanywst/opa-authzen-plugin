@@ -68,6 +68,31 @@ signs:
     artifacts: checksum
     output: true
 
+brews:
+  # A formula rather than a cask: releases ship bare binaries, not archives,
+  # and the tap's other dyokto Go tools with a formula (mcp-opa-authz,
+  # spiffe-compliance-checker) use the same block. Without the tap token the
+  # release goes out without the formula.
+  - name: opa-authzen-plugin
+    skip_upload: '{{ if not (index .Env "HOMEBREW_TAP_GITHUB_TOKEN") }}true{{ end }}'
+    repository:
+      owner: kanywst
+      name: homebrew-tap
+      branch: main
+      token: '{{ index .Env "HOMEBREW_TAP_GITHUB_TOKEN" }}'
+    homepage: https://github.com/dyokto/opa-authzen-plugin
+    description: "OPA extended with the OpenID AuthZEN Authorization API 1.0"
+    license: Apache-2.0
+    commit_author:
+      name: goreleaserbot
+      email: bot@goreleaser.com
+    commit_msg_template: "chore(opa-authzen-plugin): bump to {{ .Tag }}"
+    directory: Formula
+    install: |
+      bin.install Dir["opa_authzen_*"].first => "opa-authzen-plugin"
+    test: |
+      assert_match "Version:", shell_output("#{bin}/opa-authzen-plugin version")
+
 release:
   # Opened as a draft so the assets and signatures can be checked before the
   # release is visible, matching the previous pipeline's behavior.
