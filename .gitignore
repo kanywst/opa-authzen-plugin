@@ -5,3 +5,4 @@
 /dist/
 .authzen-spec/
 /bin/
+demo/.render-*.tape

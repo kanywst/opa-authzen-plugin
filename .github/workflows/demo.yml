@@ -1,0 +1,48 @@
+# Renders the README demo (demo/demo.tape, see dyokto/.github demo-kit) on
+# pull requests that touch it or the code it runs, and uploads the GIFs so a
+# reviewer can watch them. The render fails when the demo's setup fails or a
+# command does not return to the prompt, so a demo that drifted from the code
+# breaks this job. CI never commits: the GIFs in the repository come from
+# demo/render.sh, run by the author of the pull request.
+name: demo
+
+on:
+  pull_request:
+    paths: ["demo/**", "example/policy.rego", "example/config.yaml", "**.go", "go.mod", "go.sum", ".github/workflows/demo.yml"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: demo-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  render:
+    name: render
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      # Installs vhs with ttyd, ffmpeg and JetBrains Mono. Pinned to the vhs
+      # the demos are written for; vhs v2 drops ttyd and Chrome and needs
+      # vhs-action v3.
+      - uses: charmbracelet/vhs-action@f6d7db07a432fcd3b06772628d36a57f96d95dcf # v2.1.1
+        with:
+          version: v0.12.1
+      - name: Install gifsicle
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gifsicle
+      - name: Render
+        run: demo/render.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: demo
+          path: demo/demo-*.gif
+          retention-days: 14
