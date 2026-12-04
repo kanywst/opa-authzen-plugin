@@ -47,7 +47,7 @@ Enter
 Wait
 Sleep 2s
 
-# Action search (AuthZEN Section 8.3): what may bob do on doc-1?
+# Action search (AuthZEN Section 8.6): what may bob do on doc-1?
 Type@15ms `curl -s localhost:8181/access/v1/search/action -H 'Content-Type: application/json' \`
 Enter
 Type@15ms `  -d '{"subject":{"type":"user","id":"bob"},"resource":{"type":"document","id":"doc-1"}}'`
