@@ -1,9 +1,12 @@
+# shellcheck shell=bash
 # Sourced, hidden, at the start of demo/demo.tape: builds the plugin into a
 # throwaway directory and starts it on loopback with the example policy and
 # config. Nothing leaves the machine: --skip-version-check stops OPA from
 # asking GitHub for the latest release.
+# Build output goes to build.log: on a cold module cache "go: downloading"
+# lines would scroll the SETUP_OK marker out of what the tape waits on.
 demo_dir=$(mktemp -d "${TMPDIR:-/tmp}/opa-authzen-demo.XXXXXX")
-go build -o "$demo_dir/opa-authzen-plugin" ./cmd/opa-authzen-plugin || return 1
+go build -o "$demo_dir/opa-authzen-plugin" ./cmd/opa-authzen-plugin >>"$demo_dir/build.log" 2>&1 || { tail -20 "$demo_dir/build.log"; return 1; }
 cd example || return 1
 # Refuse to start if something else already answers on 8181, or the demo
 # would show that server's answers.
