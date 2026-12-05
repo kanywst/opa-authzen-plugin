@@ -8,6 +8,11 @@ An extended version of OPA (**OPA-AuthZEN**) that implements the [OpenID AuthZEN
 
 > **Looking for `opa-authzen`?** This is it. The repository and Go module are both named **`opa-authzen-plugin`** — import path `github.com/dyokto/opa-authzen-plugin` (v0.12.1 and earlier: `github.com/kanywst/opa-authzen-plugin`). The `-plugin` suffix is load-bearing: this is not a gateway or a sidecar in front of OPA, it is a plugin that makes OPA itself serve the AuthZEN endpoints.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="demo/demo-dark.gif">
+  <img alt="opa-authzen-plugin running the example Rego policy: a POST to /access/v1/evaluation for bob deleting doc-1 returns decision false, the same request from alice with the admin role returns decision true, and an action search for bob on doc-1 lists only read" src="demo/demo-light.gif" width="800">
+</picture>
+
 ## Architecture
 
 ```text

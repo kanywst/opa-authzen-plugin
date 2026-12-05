@@ -124,3 +124,9 @@ test-interop-rego: build
 	./$(BIN) check interop/todo/policy/ interop/todo/data/
 	./$(BIN) fmt --fail --diff interop/todo/policy/
 	./$(BIN) test interop/todo/policy/ interop/todo/data/ -v
+
+# Re-renders demo/demo-dark.gif and demo/demo-light.gif for the README.
+# Needs vhs v0.12.1; see demo/render.sh.
+.PHONY: demo-gif
+demo-gif:
+	demo/render.sh
